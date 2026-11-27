@@ -1,0 +1,13 @@
+# plmail-mcp
+
+MCP server over plMail's JMAP API (`/jmap/session`, `/jmap/api`), one app
+password for every mailbox. Python 3.12+, uv, `mcp` SDK **2.x** (`MCPServer`
+from `mcp.server.mcpserver`, not v1's `FastMCP`), httpx.
+
+- Errors meant for the agent must be `JmapError` (a `ToolError`): the SDK
+  replaces the text of any other exception with "Error executing tool X".
+- The JMAP contract lives in the plMail repo, `src/Jmap/README.md` and
+  `src/Jmap/Method/**` — read it there rather than guessing argument names.
+- `tests/smoke.py` is the check: it drives every tool over stdio against a
+  throwaway plMail stack (see README). Run it after any tool change.
+- Commits in French, `scope : description` (global rule).

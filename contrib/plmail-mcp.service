@@ -1,0 +1,22 @@
+# plMail MCP server over Streamable HTTP on 127.0.0.1:9558/mcp, for agents
+# (Hermes: mcp_servers.plmail.url) that should not hold the app password.
+# Install: copy to ~/.config/systemd/user/, adjust WorkingDirectory, then
+#   systemctl --user daemon-reload && systemctl --user enable --now plmail-mcp
+# The URL and app password come from ~/.config/plmail-mcp/config.toml (mode 600).
+[Unit]
+Description=plMail MCP server
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/Projets/plmail-mcp
+ExecStart=/usr/bin/uv run --frozen plmail-mcp serve --transport streamable-http --host 127.0.0.1 --port 9558
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+LockPersonality=yes
+
+[Install]
+WantedBy=default.target

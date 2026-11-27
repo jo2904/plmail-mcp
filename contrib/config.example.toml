@@ -1,0 +1,6 @@
+# ~/.config/plmail-mcp/config.toml — chmod 600: it holds a live credential.
+url = "https://mail.example.org"        # the plMail server, no trailing /jmap
+token = "plmail_…"                     # Settings → App passwords in plMail
+# token_file = "~/.config/plmail-mcp/token"   # instead of `token`, if preferred
+# verify_tls = true
+# timeout = 30
