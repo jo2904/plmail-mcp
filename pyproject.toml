@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "MCP server for plMail: all synced mailboxes, calendar and contacts behind one app password"
 readme = "README.md"
 authors = [
-    { name = "jo", email = "josephdegaullier@gmx.fr" }
+    { name = "jo" }
 ]
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
