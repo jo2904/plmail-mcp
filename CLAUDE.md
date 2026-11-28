@@ -13,4 +13,11 @@ from `mcp.server.mcpserver`, not v1's `FastMCP`), httpx.
   switchable; `apply_tool_switches` refuses unknown names.
 - `tests/smoke.py` is the check: it drives every tool over stdio against a
   throwaway plMail stack (see README). Run it after any tool change.
+- Two remotes: `origin` = git.trystop.eu (source, default upstream) and
+  `github` = github.com/jo2904/plmail-mcp (public mirror, the one plMail users
+  see; git.trystop.eu needs a login to view). Push `main` to both.
+- Upstream context: karatektus/pl_mail#246 plans a native MCP server and
+  rules out a JMAP proxy; this bridge is presented as a stopgap (docs PR
+  karatektus/pl_mail#812). The refused-capability retry in `jmap.py` works
+  around karatektus/pl_mail#813 (fix PR #814).
 - Commits in French, `scope : description` (global rule).
