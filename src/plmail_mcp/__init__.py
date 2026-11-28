@@ -17,10 +17,11 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     from . import config
-    from .server import main_check, mcp
+    from .server import apply_tool_switches, main_check, mcp
 
     try:
-        config.load()
+        for warning in apply_tool_switches(config.load()):
+            print(f"plmail-mcp: warning: {warning}", file=sys.stderr)
     except config.ConfigError as exc:
         sys.exit(f"plmail-mcp: {exc}")
 

@@ -30,6 +30,26 @@ holds those, this talks to its JMAP API.
 
 Revoking the app password in plMail cuts the agent off everywhere at once.
 
+### Switching tools off
+
+Every tool is on by default. To take one away from the agent, set it to
+`false` in a `[tools]` table; it then disappears from the tool list the agent
+sees:
+
+```toml
+[tools]
+send_email = false
+send_draft = false
+jmap = false
+```
+
+A name that matches no tool is refused at start-up, so `sned_email = false`
+cannot leave sending on by mistake. Switch `jmap` off whenever another tool
+is off: the raw JMAP tool can do anything the others do, and the server warns
+when it is left on. These switches are enforced by this server, not by
+plMail: the app password itself can still do everything, so keep it where the
+agent cannot read it (see Running).
+
 ## Running
 
 ```sh
@@ -73,9 +93,9 @@ mcp_servers:
 Accounts are named by id or address (`"3"`, `"me@gmail.com"`, or a unique
 part of it). Every result carries the `account` it came from.
 
-The agent can send mail. Whether it should without asking is the agent's
-configuration, not this server's: the tool descriptions tell it to send only
-when asked, and `create_draft` + `send_draft` leave a step for review.
+The agent can send mail unless `send_email` and `send_draft` are switched
+off. With them on, the tool descriptions tell it to send only when asked, and
+`create_draft` + `send_draft` leave a step for review.
 
 ## Behaviour worth knowing
 

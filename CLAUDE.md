@@ -8,6 +8,9 @@ from `mcp.server.mcpserver`, not v1's `FastMCP`), httpx.
   replaces the text of any other exception with "Error executing tool X".
 - The JMAP contract lives in the plMail repo, `src/Jmap/README.md` and
   `src/Jmap/Method/**` — read it there rather than guessing argument names.
+- Tools can be switched off per name in the config's `[tools]` table, all on
+  by default (jo's choice, 2026-11-28). A new tool needs nothing extra to be
+  switchable; `apply_tool_switches` refuses unknown names.
 - `tests/smoke.py` is the check: it drives every tool over stdio against a
   throwaway plMail stack (see README). Run it after any tool change.
 - Commits in French, `scope : description` (global rule).

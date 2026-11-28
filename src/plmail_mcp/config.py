@@ -29,6 +29,8 @@ class Config:
     token: str
     verify_tls: bool = True
     timeout: float = 30.0
+    # Tools switched off in the [tools] table (`send_email = false`).
+    disabled_tools: frozenset[str] = frozenset()
 
 
 def _private(path: Path) -> None:
@@ -74,9 +76,14 @@ def load() -> Config:
     if os.environ.get("PLMAIL_VERIFY_TLS"):
         verify = os.environ["PLMAIL_VERIFY_TLS"].lower() not in ("0", "false", "no")
 
+    tools = data.get("tools", {})
+    if not isinstance(tools, dict) or not all(isinstance(v, bool) for v in tools.values()):
+        raise ConfigError(f"[tools] in {path} takes tool_name = true/false lines")
+
     return Config(
         url=url.rstrip("/"),
         token=token,
         verify_tls=bool(verify),
         timeout=float(data.get("timeout", 30.0)),
+        disabled_tools=frozenset(name for name, on in tools.items() if not on),
     )

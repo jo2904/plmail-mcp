@@ -4,3 +4,13 @@ token = "plmail_…"                     # Settings → App passwords in plMail
 # token_file = "~/.config/plmail-mcp/token"   # instead of `token`, if preferred
 # verify_tls = true
 # timeout = 30
+
+# Every tool is on. Switch one off with `name = false`; the agent then never
+# sees it. A name that matches no tool is refused, so a typo cannot leave a
+# tool on by mistake. While any tool is off, switch `jmap` off too: the raw
+# JMAP tool can do anything the others do.
+[tools]
+# send_email = false
+# send_draft = false
+# trash_emails = false
+# jmap = false

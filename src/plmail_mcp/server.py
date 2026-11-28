@@ -809,13 +809,39 @@ async def jmap(method_calls: list[list[Any]], using: list[str] | None = None) ->
     return await client().request(method_calls, using)
 
 
+def apply_tool_switches(cfg: config_mod.Config) -> list[str]:
+    """Drop the tools the config switches off, so the agent never sees them.
+
+    Returns warnings for the caller to print. A name that matches no tool is
+    refused rather than ignored: a typo in `sned_email = false` would
+    otherwise leave sending on while the user believes it is off.
+    """
+    known = {t.name for t in mcp._tool_manager.list_tools()}
+    unknown = sorted(cfg.disabled_tools - known)
+    if unknown:
+        raise config_mod.ConfigError(
+            f"unknown tool(s) in [tools]: {', '.join(unknown)}; tools are: {', '.join(sorted(known))}"
+        )
+    for name in sorted(cfg.disabled_tools):
+        mcp.remove_tool(name)
+    warnings = []
+    if cfg.disabled_tools and "jmap" not in cfg.disabled_tools:
+        warnings.append(
+            "tools are switched off but `jmap` is on: the raw JMAP tool can still do what they did "
+            "(add `jmap = false` to [tools] to close that)"
+        )
+    return warnings
+
+
 def main_check() -> int:
     """Connect once and print what the agent will see."""
     import json
 
     async def run() -> dict[str, Any]:
         try:
-            return await list_accounts()
+            result = await list_accounts()
+            result["tools"] = sorted(t.name for t in mcp._tool_manager.list_tools())
+            return result
         finally:
             await client().aclose()
 
