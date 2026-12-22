@@ -21,6 +21,7 @@ from .jmap import JmapClient, JmapError, ordered, set_failures
 CALENDARS = "urn:ietf:params:jmap:calendars"
 CONTACTS = "urn:plmail:params:jmap:contacts"
 INBOX_TABS = "urn:plmail:params:jmap:inboxtabs"
+PINS = "urn:plmail:params:jmap:pins"
 
 INSTRUCTIONS = """\
 Access to the user's mail, calendar and contacts through their plMail server,
@@ -173,6 +174,7 @@ def _summary(account_id: str, email: dict[str, Any], names: dict[str, str], tabs
         "preview": email.get("preview"),
         "unread": "$seen" not in keywords,
         "flagged": "$flagged" in keywords,
+        "pinned": "$pinned" in keywords,
         "draft": "$draft" in keywords,
         "hasAttachment": email.get("hasAttachment", False),
         "mailboxes": [names.get(m, m) for m in (email.get("mailboxIds") or {})],
@@ -214,6 +216,12 @@ async def list_mailboxes(account: str | None = None) -> list[dict[str, Any]]:
         for i, boxes in zip(ids, lists)
         for box in boxes
     ]
+
+
+async def _require_pins() -> None:
+    # An older plMail ignores $pinned in a patch and would report success.
+    if PINS not in (await client().session())["capabilities"]:
+        raise JmapError("this plMail server has no pins (it needs plMail 0.4.4 or later)")
 
 
 async def _count_tabs(account_id: str) -> list[dict[str, Any]]:
@@ -262,13 +270,17 @@ async def list_tabs(account: str | None = None) -> list[dict[str, Any]]:
 
 
 async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None, tab: str | None, limit: int,
-                      threads: bool) -> list[dict[str, Any]]:
+                      threads: bool, pinned: bool) -> list[dict[str, Any]]:
     flt = dict(flt)
     if tab:
         flt["threadInboxTab"] = await _tab_id(account_id, tab)
         mailbox = mailbox or "inbox"
     if mailbox:
         flt["inMailbox"] = await _mailbox_id(account_id, mailbox)
+    if pinned:
+        # Its own condition: flagged_only already uses the one hasKeyword key.
+        only = {"hasKeyword": "$pinned"}
+        flt = {"operator": "AND", "conditions": [flt, only]} if flt else only
     query, got, boxes = await client().call(
         ("Email/query", {
             "accountId": account_id,
@@ -302,6 +314,7 @@ async def search_emails(
     before: str | None = None,
     unread_only: bool = False,
     flagged_only: bool = False,
+    pinned_only: bool = False,
     has_attachment: bool | None = None,
     one_per_thread: bool = True,
     limit: int = 20,
@@ -323,6 +336,7 @@ async def search_emails(
         before: received before this date.
         unread_only: only unread mail.
         flagged_only: only starred mail.
+        pinned_only: only pinned mail.
         has_attachment: only mail with (true) or without (false) attachments.
         one_per_thread: collapse a conversation to its latest message.
         limit: maximum results overall (1-100).
@@ -343,9 +357,11 @@ async def search_emails(
     if has_attachment is not None:
         flt["hasAttachment"] = has_attachment
 
+    if pinned_only:
+        await _require_pins()
     ids = await client().resolve_account(account, required=False)
     per_account = await asyncio.gather(
-        *(_search_one(i, flt, mailbox, tab, limit, one_per_thread) for i in ids), return_exceptions=True
+        *(_search_one(i, flt, mailbox, tab, limit, one_per_thread, pinned_only) for i in ids), return_exceptions=True
     )
     results: list[dict[str, Any]] = []
     errors = []
@@ -443,16 +459,18 @@ async def update_emails(
     email_ids: list[str],
     seen: bool | None = None,
     flagged: bool | None = None,
+    pinned: bool | None = None,
     add_labels: list[str] | None = None,
     remove_labels: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Mark messages read/unread or starred, and add or remove folders/labels on them.
+    """Mark messages read/unread, starred or pinned, and add or remove folders/labels on them.
 
     Args:
         account: the account the messages belong to.
         email_ids: message ids from search results.
         seen: true marks read, false marks unread.
         flagged: true stars, false unstars.
+        pinned: true pins, false unpins (also removes a pin on the whole conversation).
         add_labels: folder/label names or roles to add (e.g. "Receipts").
         remove_labels: folder/label names or roles to remove (e.g. "inbox" archives).
     """
@@ -462,12 +480,15 @@ async def update_emails(
         patch["keywords/$seen"] = True if seen else None
     if flagged is not None:
         patch["keywords/$flagged"] = True if flagged else None
+    if pinned is not None:
+        await _require_pins()
+        patch["keywords/$pinned"] = True if pinned else None
     for name in add_labels or []:
         patch[f"mailboxIds/{await _mailbox_id(account_id, name)}"] = True
     for name in remove_labels or []:
         patch[f"mailboxIds/{await _mailbox_id(account_id, name)}"] = None
     if not patch:
-        raise JmapError("nothing to change: give seen, flagged, add_labels or remove_labels")
+        raise JmapError("nothing to change: give seen, flagged, pinned, add_labels or remove_labels")
     (result,) = await client().call(("Email/set", {"accountId": account_id, "update": {i: patch for i in email_ids}}))
     return {"updated": sorted((result.get("updated") or {}).keys()), **set_failures(result)}
 

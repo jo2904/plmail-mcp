@@ -50,6 +50,12 @@ async def main() -> int:
         await call("update_emails", account=account, email_ids=[first["id"]], seen=True, flagged=True)
         await call("update_emails", account=account, email_ids=[first["id"]], flagged=False, add_labels=["Receipts"])
         await call("update_emails", account=account, email_ids=[first["id"]], remove_labels=["Receipts"])
+        await call("update_emails", account=account, email_ids=[first["id"]], pinned=True)
+        pinned = await call("search_emails", pinned_only=True, flagged_only=False)
+        if first["id"] not in [m["id"] for m in pinned]:
+            failures += 1
+            print("FAIL: pinned mail not found")
+        await call("update_emails", account=account, email_ids=[first["id"]], pinned=False)
         await call("list_identities")
         draft = await call("create_draft", account=account, body="Merci, à bientôt.", reply_to_email_id=first["id"])
         await call("send_draft", account=account, email_id=draft["id"], delay_seconds=3600)
