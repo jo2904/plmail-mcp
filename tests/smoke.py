@@ -45,6 +45,12 @@ async def main() -> int:
         await call("search_emails", tab=tabs[-1]["name"], limit=3)
         await call("search_emails", tab="primary", unread_only=True, limit=3)
         first = found[0]
+        await call("move_to_tab", account=first["account"], thread_id=first["threadId"], tab=tabs[-1]["name"])
+        moved = await call("read_email", account=first["account"], email_id=first["id"], max_chars=10)
+        if moved["tab"] != tabs[-1]["name"]:
+            failures += 1
+            print("FAIL: conversation not moved to the tab")
+        await call("move_to_tab", account=first["account"], thread_id=first["threadId"], tab="primary")
         await call("read_email", account=first["account"], email_id=first["id"], max_chars=300)
         await call("read_thread", account=first["account"], thread_id=first["threadId"], max_chars_per_email=200)
         await call("update_emails", account=account, email_ids=[first["id"]], seen=True, flagged=True)

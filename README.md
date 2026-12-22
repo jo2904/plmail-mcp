@@ -83,7 +83,7 @@ mcp_servers:
 |---|---|
 | Accounts | `list_accounts`, `list_mailboxes`, `list_tabs` (inbox tabs, with counts), `list_identities` |
 | Reading | `search_emails` (all accounts at once unless one is named; `tab` narrows to an inbox tab), `read_email`, `read_thread` |
-| Organising | `update_emails` (read/unread, star, pin, add/remove folder or label), `move_thread`, `snooze_thread`, `trash_emails` |
+| Organising | `update_emails` (read/unread, star, pin, add/remove folder or label), `move_thread`, `move_to_tab`, `snooze_thread`, `trash_emails` |
 | Writing | `create_draft` (replies fill in recipients, subject, threading, sending address), `send_draft`, `send_email`, `cancel_send` (for sends held with `delay_seconds`) |
 | Contacts | `find_contacts`, `suggest_recipients`, `save_contact`, `delete_contact` |
 | Calendar | `list_calendars`, `list_events` (recurrences expanded), `save_event`, `delete_event` |

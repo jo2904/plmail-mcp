@@ -31,8 +31,8 @@ which aggregates all of their mailboxes (IMAP, Gmail, Outlook).
 - search_emails searches every account at once unless `account` is given.
   Each result has `account` and `id`; pass both to read or change that mail.
 - The inbox is split into tabs (Primary, Promotions, the user's own…):
-  list_tabs shows them, search_emails takes `tab`, and each result says which
-  `tab` its conversation is in.
+  list_tabs shows them, search_emails takes `tab`, each result says which
+  `tab` its conversation is in, and move_to_tab files it elsewhere.
 - To answer a mail, create_draft with reply_to_email_id (threading, subject
   and the right sending address are filled in), then send_draft once the user
   agrees. send_email sends in one step: use it only when the user asked for
@@ -507,6 +507,21 @@ async def move_thread(account: str, thread_id: str, mailbox: str) -> dict[str, A
     (result,) = await client().call(
         ("Thread/set", {"accountId": account_id, "update": {thread_id: {"moveTo": {"mailboxId": target}}}})
     )
+    return {"updated": sorted((result.get("updated") or {}).keys()), **set_failures(result)}
+
+
+@mcp.tool()
+async def move_to_tab(account: str, thread_id: str, tab: str) -> dict[str, Any]:
+    """File a conversation under another inbox tab, as dropping it on the tab in plMail does.
+
+    Args:
+        account: the account the conversation belongs to.
+        thread_id: a `threadId` from search results.
+        tab: target tab by name or id (list_tabs).
+    """
+    account_id = await _one(account)
+    target = await _tab_id(account_id, tab)
+    (result,) = await client().call(("Thread/set", {"accountId": account_id, "update": {thread_id: {"inboxTab": target}}}))
     return {"updated": sorted((result.get("updated") or {}).keys()), **set_failures(result)}
 
 
