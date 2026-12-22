@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
@@ -42,6 +43,10 @@ class JmapClient:
         # (urn:plmail:params:jmap:push answers HTTP 400 "not supported"), so
         # whatever the API turns down once is left out from then on.
         self._refused: set[str] = set()
+
+    @property
+    def config(self) -> Config:
+        return self._config
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -134,6 +139,27 @@ class JmapClient:
                 raise JmapError(f"{args.get('type', 'error')}: {detail}".rstrip(": "))
             results.append(args)
         return results
+
+    # -- blobs -----------------------------------------------------------
+
+    async def download(self, account_id: str, blob_id: str, limit: int) -> bytes:
+        template = (await self.session())["downloadUrl"]
+        url = template
+        for key, value in (("accountId", account_id), ("blobId", blob_id), ("name", "file"),
+                           ("type", "application/octet-stream")):
+            url = url.replace("{" + key + "}", quote(value, safe=""))
+        response = await self._send("GET", url)
+        self._raise_for(response)
+        if len(response.content) > limit:
+            raise JmapError(f"the file is over {limit // 1_000_000} MB")
+        return response.content
+
+    async def upload(self, account_id: str, data: bytes, content_type: str) -> str:
+        """Stage a file on plMail; returns the blobId a draft attaches."""
+        url = (await self.session())["uploadUrl"].replace("{accountId}", quote(account_id, safe=""))
+        response = await self._send("POST", url, content=data, headers={"Content-Type": content_type})
+        self._raise_for(response)
+        return response.json()["blobId"]
 
     async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         try:

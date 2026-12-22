@@ -4,6 +4,7 @@ token = "plmail_…"                     # Settings → App passwords in plMail
 # token_file = "~/.config/plmail-mcp/token"   # instead of `token`, if preferred
 # verify_tls = true
 # timeout = 30
+# attachments_dir = "~/.local/share/plmail-mcp/attachments"  # the only folder files are read from / saved to
 
 # Every tool is on. Switch one off with `name = false`; the agent then never
 # sees it. A name that matches no tool is refused, so a typo cannot leave a

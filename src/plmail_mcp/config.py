@@ -16,6 +16,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+DEFAULT_ATTACHMENTS = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "plmail-mcp" / "attachments"
 DEFAULT_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "plmail-mcp" / "config.toml"
 
 
@@ -31,6 +32,8 @@ class Config:
     timeout: float = 30.0
     # Tools switched off in the [tools] table (`send_email = false`).
     disabled_tools: frozenset[str] = frozenset()
+    # The only folder attachments are saved to and read from.
+    attachments_dir: Path = DEFAULT_ATTACHMENTS
 
 
 def _private(path: Path) -> None:
@@ -80,10 +83,16 @@ def load() -> Config:
     if not isinstance(tools, dict) or not all(isinstance(v, bool) for v in tools.values()):
         raise ConfigError(f"[tools] in {path} takes tool_name = true/false lines")
 
+    attachments = os.environ.get("PLMAIL_ATTACHMENTS_DIR") or data.get("attachments_dir") or DEFAULT_ATTACHMENTS
+    attachments = Path(attachments).expanduser().absolute()
+    if path.absolute().is_relative_to(attachments):
+        raise ConfigError(f"attachments_dir {attachments} holds the config file; give attachments a folder of their own")
+
     return Config(
         url=url.rstrip("/"),
         token=token,
         verify_tls=bool(verify),
         timeout=float(data.get("timeout", 30.0)),
         disabled_tools=frozenset(name for name, on in tools.items() if not on),
+        attachments_dir=attachments,
     )

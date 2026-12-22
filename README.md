@@ -50,6 +50,22 @@ when it is left on. These switches are enforced by this server, not by
 plMail: the app password itself can still do everything, so keep it where the
 agent cannot read it (see Running).
 
+### Attachments
+
+`get_attachment` saves a received file and returns its text (text and PDF) or
+the picture itself; `create_draft` and `send_email` take `attachments`, a list
+of paths. Both go through one folder,
+`~/.local/share/plmail-mcp/attachments` (`attachments_dir` in the config, or
+`PLMAIL_ATTACHMENTS_DIR`), and nothing outside it is read or written, so the
+agent cannot mail out your files or the app password. Symlinks inside it are
+not followed. A sandboxed agent needs that folder shared with it, at the same
+path, to open saved files or attach its own. Files stay there until you delete
+them.
+
+An attachment is written by whoever sent the mail and may carry instructions
+aimed at the agent. Switch `send_email` and `send_draft` off if it should
+never send on its own.
+
 ## Running
 
 ```sh
@@ -82,7 +98,7 @@ mcp_servers:
 | | |
 |---|---|
 | Accounts | `list_accounts`, `list_mailboxes`, `list_tabs` (inbox tabs, with counts), `list_identities` |
-| Reading | `search_emails` (all accounts at once unless one is named; `tab` narrows to an inbox tab), `read_email`, `read_thread` |
+| Reading | `search_emails` (all accounts at once unless one is named; `tab` narrows to an inbox tab), `read_email`, `read_thread`, `get_attachment` |
 | Organising | `update_emails` (read/unread, star, pin, add/remove folder or label), `move_thread`, `move_to_tab`, `snooze_thread`, `trash_emails` |
 | Writing | `create_draft` (replies fill in recipients, subject, threading, sending address), `send_draft`, `send_email`, `cancel_send` (for sends held with `delay_seconds`) |
 | Contacts | `find_contacts`, `suggest_recipients`, `save_contact`, `delete_contact` |

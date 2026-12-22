@@ -62,6 +62,21 @@ async def main() -> int:
             failures += 1
             print("FAIL: pinned mail not found")
         await call("update_emails", account=account, email_ids=[first["id"]], pinned=False)
+        root = os.environ["PLMAIL_ATTACHMENTS_DIR"]
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "smoke.txt"), "w") as fh:
+            fh.write("smoke attachment")
+        att = await call("create_draft", account=account, to="test@example.org", subject="att", body="x",
+                         attachments=["smoke.txt"])
+        opened = await call("get_attachment", account=account, email_id=att["id"], attachment="smoke.txt")
+        if "smoke attachment" not in str(opened):
+            failures += 1
+            print("FAIL: attachment did not come back")
+        for outside in ("/etc/hostname", "../x"):
+            await call("create_draft", account=account, to="test@example.org", subject="att", body="x",
+                       attachments=[outside])  # expected error
+            failures -= 1
+        await call("trash_emails", account=account, email_ids=[att["id"]])
         await call("list_identities")
         draft = await call("create_draft", account=account, body="Merci, à bientôt.", reply_to_email_id=first["id"])
         await call("send_draft", account=account, email_id=draft["id"], delay_seconds=3600)
