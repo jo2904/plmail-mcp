@@ -41,6 +41,9 @@ async def main() -> int:
         found = await call("search_emails", limit=3)
         await call("search_emails", text="hotel", unread_only=False)
         await call("search_emails", mailbox="Travel", after="2020-01-01")
+        tabs = await call("list_tabs")
+        await call("search_emails", tab=tabs[-1]["name"], limit=3)
+        await call("search_emails", tab="primary", unread_only=True, limit=3)
         first = found[0]
         await call("read_email", account=first["account"], email_id=first["id"], max_chars=300)
         await call("read_thread", account=first["account"], thread_id=first["threadId"], max_chars_per_email=200)

@@ -81,8 +81,8 @@ mcp_servers:
 
 | | |
 |---|---|
-| Accounts | `list_accounts`, `list_mailboxes`, `list_identities` |
-| Reading | `search_emails` (all accounts at once unless one is named), `read_email`, `read_thread` |
+| Accounts | `list_accounts`, `list_mailboxes`, `list_tabs` (inbox tabs, with counts), `list_identities` |
+| Reading | `search_emails` (all accounts at once unless one is named; `tab` narrows to an inbox tab), `read_email`, `read_thread` |
 | Organising | `update_emails` (read/unread, star, add/remove folder or label), `move_thread`, `snooze_thread`, `trash_emails` |
 | Writing | `create_draft` (replies fill in recipients, subject, threading, sending address), `send_draft`, `send_email`, `cancel_send` (for sends held with `delay_seconds`) |
 | Contacts | `find_contacts`, `suggest_recipients`, `save_contact`, `delete_contact` |
@@ -99,6 +99,8 @@ off. With them on, the tool descriptions tell it to send only when asked, and
 
 ## Behaviour worth knowing
 
+- Inbox tabs need plMail 0.3.6 or later. Every search result says which `tab`
+  its conversation is in (`null` if plMail never sorted it).
 - Trash is a move: plMail never hard-deletes.
 - Waking a snoozed conversation puts it back in the inbox **unread** (plMail's
   own snooze semantics).

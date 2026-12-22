@@ -20,6 +20,7 @@ from .jmap import JmapClient, JmapError, ordered, set_failures
 
 CALENDARS = "urn:ietf:params:jmap:calendars"
 CONTACTS = "urn:plmail:params:jmap:contacts"
+INBOX_TABS = "urn:plmail:params:jmap:inboxtabs"
 
 INSTRUCTIONS = """\
 Access to the user's mail, calendar and contacts through their plMail server,
@@ -28,6 +29,9 @@ which aggregates all of their mailboxes (IMAP, Gmail, Outlook).
 - Start with list_accounts when you need to know which mailboxes exist.
 - search_emails searches every account at once unless `account` is given.
   Each result has `account` and `id`; pass both to read or change that mail.
+- The inbox is split into tabs (Primary, Promotions, the user's own…):
+  list_tabs shows them, search_emails takes `tab`, and each result says which
+  `tab` its conversation is in.
 - To answer a mail, create_draft with reply_to_email_id (threading, subject
   and the right sending address are filled in), then send_draft once the user
   agrees. send_email sends in one step: use it only when the user asked for
@@ -116,12 +120,52 @@ async def _mailbox_id(account_id: str, mailbox: str) -> str:
     raise JmapError(f"no mailbox {mailbox!r} in account {account_id}; mailboxes: {names}")
 
 
-def _summary(account_id: str, email: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+async def _has_tabs(account_id: str) -> bool:
+    """plMail serves the inbox tabs since 0.3.6; older servers have none."""
+    return INBOX_TABS in (await client().accounts())[account_id].get("accountCapabilities", {})
+
+
+async def _tabs(account_id: str) -> list[dict[str, Any]]:
+    """The tabs the user sees, in their order. Built-in ones come unnamed."""
+    if not await _has_tabs(account_id):
+        raise JmapError("this plMail server does not serve inbox tabs (it needs plMail 0.3.6 or later)")
+    (result,) = await client().call(("InboxTab/get", {"accountId": account_id}))
+    return [
+        {"id": t["id"], "name": t["name"] or t["builtIn"].capitalize(), "builtIn": t["builtIn"]}
+        for t in sorted(result["list"], key=lambda t: t["sortOrder"])
+        if t["isEnabled"]
+    ]
+
+
+async def _tab_id(account_id: str, tab: str) -> str:
+    """A tab by id or name, case-insensitive."""
+    tabs = await _tabs(account_id)
+    needle = tab.lower()
+    for key in ("id", "builtIn", "name"):
+        for t in tabs:
+            if (t[key] or "").lower() == needle:
+                return t["id"]
+    raise JmapError(f"no inbox tab {tab!r}; tabs: {', '.join(t['name'] for t in tabs)}")
+
+
+async def _thread_tabs(account_id: str, thread_ids: list[str]) -> dict[str, str]:
+    """threadId → name of the tab the conversation is in; {} without tabs."""
+    if not thread_ids or not await _has_tabs(account_id):
+        return {}
+    names = {t["id"]: t["name"] for t in await _tabs(account_id)}
+    (result,) = await client().call(
+        ("Thread/get", {"accountId": account_id, "ids": sorted(set(thread_ids)), "properties": ["inboxTab"]})
+    )
+    return {t["id"]: names[t["inboxTab"]] for t in result["list"] if t.get("inboxTab") in names}
+
+
+def _summary(account_id: str, email: dict[str, Any], names: dict[str, str], tabs: dict[str, str]) -> dict[str, Any]:
     keywords = email.get("keywords") or {}
     return {
         "account": account_id,
         "id": email["id"],
         "threadId": email.get("threadId"),
+        "tab": tabs.get(email.get("threadId")),
         "receivedAt": email.get("receivedAt"),
         "from": _addresses(email.get("from")),
         "to": _addresses(email.get("to")),
@@ -172,11 +216,57 @@ async def list_mailboxes(account: str | None = None) -> list[dict[str, Any]]:
     ]
 
 
+async def _count_tabs(account_id: str) -> list[dict[str, Any]]:
+    """Conversations in the inbox per tab, and how many of them are unread."""
+    if not await _has_tabs(account_id):
+        return []
+    tabs = await _tabs(account_id)
+    inbox = await _mailbox_id(account_id, "inbox")
+    calls = []
+    for t in tabs:
+        flt = {"inMailbox": inbox, "threadInboxTab": t["id"]}
+        for f in (flt, {**flt, "notKeyword": "$seen"}):
+            calls.append(("Email/query", {
+                "accountId": account_id, "filter": f, "collapseThreads": True, "limit": 0, "calculateTotal": True,
+            }))
+    # plMail takes at most 32 method calls per request.
+    results = [r for i in range(0, len(calls), 32) for r in await client().call(*calls[i:i + 32])]
+    return [
+        {**t, "totalThreads": total["total"], "unreadThreads": unread["total"]}
+        for t, total, unread in zip(tabs, results[::2], results[1::2])
+    ]
+
+
+@mcp.tool()
+async def list_tabs(account: str | None = None) -> list[dict[str, Any]]:
+    """List the inbox tabs (Primary, Promotions, the user's own…) with their conversation and unread counts.
+
+    The tabs are the same for every account; the counts are per account.
+
+    Args:
+        account: account id or address; omit for every account.
+    """
+    ids = await client().resolve_account(account, required=False)
+    lists = await asyncio.gather(*(_count_tabs(i) for i in ids))
+    if not any(lists):
+        await _tabs(ids[0])  # says why when the server has no tabs
+    accounts = await client().accounts()
+    return [
+        {"account": i, "accountName": accounts[i]["name"], **tab}
+        for i, tabs in zip(ids, lists)
+        for tab in tabs
+    ]
+
+
 # -- reading -----------------------------------------------------------------
 
 
-async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None, limit: int, threads: bool) -> list[dict[str, Any]]:
+async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None, tab: str | None, limit: int,
+                      threads: bool) -> list[dict[str, Any]]:
     flt = dict(flt)
+    if tab:
+        flt["threadInboxTab"] = await _tab_id(account_id, tab)
+        mailbox = mailbox or "inbox"
     if mailbox:
         flt["inMailbox"] = await _mailbox_id(account_id, mailbox)
     query, got, boxes = await client().call(
@@ -195,7 +285,8 @@ async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None,
         ("Mailbox/get", {"accountId": account_id, "properties": ["name"]}),
     )
     names = {b["id"]: b["name"] for b in boxes["list"]}
-    return [_summary(account_id, e, names) for e in ordered(got["list"], query["ids"])]
+    tabs = await _thread_tabs(account_id, [e["threadId"] for e in got["list"]])
+    return [_summary(account_id, e, names, tabs) for e in ordered(got["list"], query["ids"])]
 
 
 @mcp.tool()
@@ -203,6 +294,7 @@ async def search_emails(
     text: str | None = None,
     account: str | None = None,
     mailbox: str | None = None,
+    tab: str | None = None,
     sender: str | None = None,
     to: str | None = None,
     subject: str | None = None,
@@ -223,6 +315,7 @@ async def search_emails(
         text: full-text search over subject, addresses and body.
         account: account id or address; omit for every account.
         mailbox: folder or label by name or role (inbox, sent, drafts, trash, archive).
+        tab: inbox tab by name or id (list_tabs); searches the inbox unless `mailbox` is given.
         sender: matches the From name or address.
         to: matches a To address.
         subject: matches the subject.
@@ -252,7 +345,7 @@ async def search_emails(
 
     ids = await client().resolve_account(account, required=False)
     per_account = await asyncio.gather(
-        *(_search_one(i, flt, mailbox, limit, one_per_thread) for i in ids), return_exceptions=True
+        *(_search_one(i, flt, mailbox, tab, limit, one_per_thread) for i in ids), return_exceptions=True
     )
     results: list[dict[str, Any]] = []
     errors = []
@@ -281,6 +374,7 @@ async def _read(account_id: str, email_ids: list[str], max_chars: int) -> list[d
         ("Mailbox/get", {"accountId": account_id, "properties": ["name"]}),
     )
     names = {b["id"]: b["name"] for b in boxes["list"]}
+    tabs = await _thread_tabs(account_id, [e["threadId"] for e in got["list"]])
     out = []
     for email in ordered(got["list"], email_ids):
         values = email.get("bodyValues") or {}
@@ -290,7 +384,7 @@ async def _read(account_id: str, email_ids: list[str], max_chars: int) -> list[d
             html_parts = [values[p["partId"]]["value"] for p in email.get("htmlBody") or [] if p.get("partId") in values]
             text = _html_to_text("\n".join(html_parts))
         truncated = len(text) > max_chars
-        item = _summary(account_id, email, names)
+        item = _summary(account_id, email, names, tabs)
         item.pop("preview", None)
         item.update({
             "cc": _addresses(email.get("cc")),
