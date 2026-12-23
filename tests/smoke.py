@@ -22,14 +22,14 @@ async def main() -> int:
         tools = {t.name for t in (await s.list_tools()).tools}
         print(f"{len(tools)} tools:", ", ".join(sorted(tools)))
 
-        async def call(name, **args):
+        async def call(tool, /, **args):
             nonlocal failures
-            r = await s.call_tool(name, args)
+            r = await s.call_tool(tool, args)
             text = "".join(c.text for c in r.content if getattr(c, "type", "") == "text")
             data = r.structured_content
             if r.is_error:
                 failures += 1
-            print(f"\n## {name} {json.dumps(args, ensure_ascii=False)[:120]}  {'ERROR' if r.is_error else 'ok'}")
+            print(f"\n## {tool} {json.dumps(args, ensure_ascii=False)[:120]}  {'ERROR' if r.is_error else 'ok'}")
             print(text[:600])
             if isinstance(data, dict) and set(data) == {"result"}:
                 data = data["result"]
@@ -44,7 +44,11 @@ async def main() -> int:
         tabs = await call("list_tabs")
         await call("search_emails", tab=tabs[-1]["name"], limit=3)
         await call("search_emails", tab="primary", unread_only=True, limit=3)
-        first = found[0]
+        second = await call("search_emails", limit=2, offset=1)
+        if [m["id"] for m in second["emails"]] != [m["id"] for m in found["emails"][1:3]] or second["total"] != found["total"]:
+            failures += 1
+            print("FAIL: offset does not page")
+        first = found["emails"][0]
         await call("move_to_tab", account=first["account"], thread_id=first["threadId"], tab=tabs[-1]["name"])
         moved = await call("read_email", account=first["account"], email_id=first["id"], max_chars=10)
         if moved["tab"] != tabs[-1]["name"]:
@@ -58,7 +62,7 @@ async def main() -> int:
         await call("update_emails", account=account, email_ids=[first["id"]], remove_labels=["Receipts"])
         await call("update_emails", account=account, email_ids=[first["id"]], pinned=True)
         pinned = await call("search_emails", pinned_only=True, flagged_only=False)
-        if first["id"] not in [m["id"] for m in pinned]:
+        if first["id"] not in [m["id"] for m in pinned["emails"]]:
             failures += 1
             print("FAIL: pinned mail not found")
         await call("update_emails", account=account, email_ids=[first["id"]], pinned=False)

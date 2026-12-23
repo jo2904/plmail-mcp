@@ -340,7 +340,7 @@ async def delete_mailbox(account: str, mailbox: str) -> dict[str, Any]:
 
 
 async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None, tab: str | None, limit: int,
-                      threads: bool, pinned: bool) -> list[dict[str, Any]]:
+                      threads: bool, pinned: bool, position: int) -> tuple[list[dict[str, Any]], int]:
     flt = dict(flt)
     if tab:
         flt["threadInboxTab"] = await _tab_id(account_id, tab)
@@ -357,7 +357,9 @@ async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None,
             "filter": flt,
             "sort": [{"property": "receivedAt", "isAscending": False}],
             "collapseThreads": threads,
+            "position": position,
             "limit": limit,
+            "calculateTotal": True,
         }),
         ("Email/get", {
             "accountId": account_id,
@@ -368,7 +370,7 @@ async def _search_one(account_id: str, flt: dict[str, Any], mailbox: str | None,
     )
     names = {b["id"]: b["name"] for b in boxes["list"]}
     tabs = await _thread_tabs(account_id, [e["threadId"] for e in got["list"]])
-    return [_summary(account_id, e, names, tabs) for e in ordered(got["list"], query["ids"])]
+    return [_summary(account_id, e, names, tabs) for e in ordered(got["list"], query["ids"])], query["total"]
 
 
 @mcp.tool()
@@ -388,11 +390,14 @@ async def search_emails(
     has_attachment: bool | None = None,
     one_per_thread: bool = True,
     limit: int = 20,
-) -> list[dict[str, Any]]:
+    offset: int = 0,
+) -> dict[str, Any]:
     """Search mail, newest first, across every account unless `account` is set.
 
-    With no criteria at all this lists the latest mail. Results carry
-    `account`, `id` and `threadId` for read_email / read_thread.
+    With no criteria at all this lists the latest mail. Answers
+    {"total", "offset", "emails"}: `total` counts every match (conversations,
+    unless one_per_thread is false), and each email carries `account`, `id` and
+    `threadId` for read_email / read_thread.
 
     Args:
         text: full-text search over subject, addresses and body.
@@ -410,8 +415,10 @@ async def search_emails(
         has_attachment: only mail with (true) or without (false) attachments.
         one_per_thread: collapse a conversation to its latest message.
         limit: maximum results overall (1-100).
+        offset: skip this many of the newest matches; for the next page, add `limit`.
     """
     limit = max(1, min(limit, 100))
+    offset = max(0, offset)
     flt: dict[str, Any] = {}
     for key, value in (("text", text), ("from", sender), ("to", to), ("subject", subject)):
         if value:
@@ -430,20 +437,32 @@ async def search_emails(
     if pinned_only:
         await _require_pins()
     ids = await client().resolve_account(account, required=False)
+    # One account pages on the server. Several are merged by date here, so each
+    # must send everything up to the end of the page, and plMail stops at 500.
+    position, fetch = (offset, limit) if len(ids) == 1 else (0, offset + limit)
+    if fetch > 500:
+        raise JmapError("offset + limit stops at 500 across accounts: name one `account`, or narrow with `before`")
     per_account = await asyncio.gather(
-        *(_search_one(i, flt, mailbox, tab, limit, one_per_thread, pinned_only) for i in ids), return_exceptions=True
+        *(_search_one(i, flt, mailbox, tab, fetch, one_per_thread, pinned_only, position) for i in ids),
+        return_exceptions=True,
     )
     results: list[dict[str, Any]] = []
     errors = []
+    total = 0
     for i, found in zip(ids, per_account):
         if isinstance(found, Exception):
             errors.append(f"account {i}: {found}")
         else:
-            results.extend(found)
+            results.extend(found[0])
+            total += found[1]
     if errors and not results:
         raise JmapError("; ".join(errors))
     results.sort(key=lambda r: r.get("receivedAt") or "", reverse=True)
-    return results[:limit]
+    skip = offset - position
+    page = {"total": total, "offset": offset, "emails": results[skip:skip + limit]}
+    if errors:
+        page["errors"] = errors  # `total` leaves these accounts out
+    return page
 
 
 async def _read(account_id: str, email_ids: list[str], max_chars: int) -> list[dict[str, Any]]:
