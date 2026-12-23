@@ -273,6 +273,69 @@ async def list_tabs(account: str | None = None) -> list[dict[str, Any]]:
     ]
 
 
+async def _one_mailbox(account_id: str, mailbox: str) -> str:
+    """Like _mailbox_id, but refuses a name two folders share: for renaming and deleting."""
+    boxes = await _mailboxes(account_id)
+    needle = mailbox.lower()
+    named = [b["id"] for b in boxes if (b.get("name") or "").lower() == needle]
+    if len(named) > 1 and not any(b["id"] == mailbox for b in boxes):
+        raise JmapError(f"several mailboxes are named {mailbox!r}; give the id (list_mailboxes): {', '.join(named)}")
+    return await _mailbox_id(account_id, mailbox)
+
+
+@mcp.tool()
+async def create_mailbox(account: str, name: str, parent: str | None = None) -> dict[str, Any]:
+    """Create a folder/label on an account.
+
+    Args:
+        account: account id or address.
+        name: the new name, without "/".
+        parent: folder to nest it under, by name or id; omit for the top level.
+    """
+    account_id = await _one(account)
+    box: dict[str, Any] = {"name": name}
+    if parent:
+        box["parentId"] = await _one_mailbox(account_id, parent)
+    (result,) = await client().call(("Mailbox/set", {"accountId": account_id, "create": {"m": box}}))
+    if "m" not in (result.get("created") or {}):
+        raise JmapError(f"folder not created: {set_failures(result)}")
+    return {"account": account_id, "id": result["created"]["m"]["id"], "name": name}
+
+
+@mcp.tool()
+async def rename_mailbox(account: str, mailbox: str, new_name: str) -> dict[str, Any]:
+    """Rename a folder/label. A label shared by several accounts is renamed on all of them.
+
+    System folders (inbox, sent, trash…) cannot be renamed.
+
+    Args:
+        account: an account that has the folder.
+        mailbox: current name or id.
+        new_name: the new name, without "/".
+    """
+    account_id = await _one(account)
+    box_id = await _one_mailbox(account_id, mailbox)
+    (result,) = await client().call(("Mailbox/set", {"accountId": account_id, "update": {box_id: {"name": new_name}}}))
+    return {"updated": sorted((result.get("updated") or {}).keys()), **set_failures(result)}
+
+
+@mcp.tool()
+async def delete_mailbox(account: str, mailbox: str) -> dict[str, Any]:
+    """Delete a folder/label from one account. Its mail is kept, only the label comes off.
+
+    Only when the user asked. System folders cannot be deleted, nor a folder
+    that still has sub-folders. The folder may remain on the mail provider's side.
+
+    Args:
+        account: the account to delete it from.
+        mailbox: name or id.
+    """
+    account_id = await _one(account)
+    box_id = await _one_mailbox(account_id, mailbox)
+    (result,) = await client().call(("Mailbox/set", {"accountId": account_id, "destroy": [box_id]}))
+    return {"deleted": result.get("destroyed") or [], **set_failures(result)}
+
+
 # -- reading -----------------------------------------------------------------
 
 

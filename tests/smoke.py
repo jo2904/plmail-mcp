@@ -77,6 +77,15 @@ async def main() -> int:
                        attachments=[outside])  # expected error
             failures -= 1
         await call("trash_emails", account=account, email_ids=[att["id"]])
+        await call("create_mailbox", account=account, name="SmokeBox")
+        await call("create_mailbox", account=account, name="SmokeChild", parent="SmokeBox")
+        await call("rename_mailbox", account=account, mailbox="SmokeChild", new_name="SmokeKid")
+        await call("delete_mailbox", account=account, mailbox="SmokeBox")  # has a sub-folder
+        for box in ("SmokeKid", "SmokeBox"):
+            gone = await call("delete_mailbox", account=account, mailbox=box)
+            if not gone["deleted"]:
+                failures += 1
+                print("FAIL: folder not deleted")
         await call("list_identities")
         draft = await call("create_draft", account=account, body="Merci, à bientôt.", reply_to_email_id=first["id"])
         await call("send_draft", account=account, email_id=draft["id"], delay_seconds=3600)
